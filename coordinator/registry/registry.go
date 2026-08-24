@@ -1311,6 +1311,16 @@ type Registry struct {
 	// SetDedicatedModels and dedicated_models.go. Guarded by r.mu.
 	dedicatedModels []string
 
+	// distributedGroups indexes TP+EP serving groups. NIL BY DEFAULT and in
+	// every deployment until an operator opts in, in which case every
+	// distributed code path is a no-op and single-node routing is byte-for-byte
+	// unchanged. When set, its members are excluded from ordinary
+	// single-provider candidate scanning for as long as they hold a shard --
+	// their memory is committed to the group, and dispatching to one rank alone
+	// produces a request nothing can serve. See distributed_group_routing.go.
+	// Guarded by r.mu.
+	distributedGroups *DistributedGroupIndex
+
 	// Quality-concurrency admission cap (see concurrency_cap.go). When enabled,
 	// the per-provider concurrency cap for a model is tightened from the flat
 	// fallback to quality_concurrency × overcommit, computed from the provider's

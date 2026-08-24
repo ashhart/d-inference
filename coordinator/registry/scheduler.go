@@ -630,6 +630,13 @@ func (r *Registry) scanCandidatesLocked(model string, pr *PendingRequest, ignore
 	for _, id := range pr.ExcludedProviderIDs {
 		excludeSet[id] = struct{}{}
 	}
+	// Providers bound into a distributed group are never solo-schedulable:
+	// each holds only half the weights, so a request routed to one member
+	// alone cannot be served. Returns nil (and costs nothing) when distributed
+	// serving is off, which is the default.
+	for id := range r.groupedProviderIDsLocked() {
+		excludeSet[id] = struct{}{}
+	}
 	allowedSerials := make(map[string]struct{}, len(pr.AllowedProviderSerials))
 	for _, serial := range pr.AllowedProviderSerials {
 		allowedSerials[serial] = struct{}{}

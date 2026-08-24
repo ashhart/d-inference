@@ -1016,6 +1016,34 @@ func (s *Server) dispatchOneProvider(
 		excludeProviders[provider.ID] = struct{}{}
 		return nil, nil, decision, "failed to send request to provider", http.StatusBadGateway
 	}
+
+	// If this provider leads a distributed group, its follower must receive
+	// the same work sealed to its own key. Both ranks execute every step
+	// together, so a leader without its follower blocks on the first
+	// all-reduce until the deadline rather than degrading. Failing here is
+	// cheaper than failing after that timeout on two committed providers.
+	//
+	// No-op (and effectively free) when distributed serving is off, which is
+	// the default.
+	if err := s.dispatchGroupFollowers(
+		r.Context(), provider.ID, requestID, sealedBody,
+		func(reqID, ephemeralPublicKey, ciphertext string) any {
+			return providerInferenceWireMessage(reqID, ephemeralPublicKey, ciphertext, pr)
+		},
+		s.registry.GetProvider,
+	); err != nil {
+		// The leader ALREADY has the request. Without a cancel it would block
+		// on the first all-reduce with no peer and burn the whole collective
+		// deadline, while the coordinator below marks it idle and may hand it
+		// new work — and its eventual chunks would arrive for a request ID we
+		// have already forgotten.
+		s.sendProviderCancel(provider, requestID)
+		s.registry.ForgetCacheAttempt(pr)
+		refundExtra()
+		cleanupPending()
+		excludeProviders[provider.ID] = struct{}{}
+		return nil, nil, decision, "failed to reach distributed group follower", http.StatusBadGateway
+	}
 	pendingCleanup = false
 
 	return provider, pr, decision, "", 0

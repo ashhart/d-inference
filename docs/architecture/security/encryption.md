@@ -100,3 +100,40 @@ Among other checks, this predicate requires `EncryptedResponseChunks == true` an
 | `hardware` | Apple-verified hardware | MDM enrollment + Apple Device Attestation (MDA) certificate chain verified. |
 
 See `attestation.md` for the SE blob and challenge-response, and `enrollment.md` for MDM/MDA.
+
+## Distributed serving groups (TP2 + EP2)
+
+When a model is served by a two-provider group, the sealing boundary changes
+shape: there are now **two final decryption endpoints**, not one.
+
+- The coordinator creates **one independently sealed request per member**,
+  each sealed to that member's own attested X25519 key. Rank 1 never receives
+  plaintext relayed by rank 0, and no plaintext crosses the link between
+  providers.
+- Every member carries the same **request digest**, so each can verify it
+  decrypted the same work. A digest mismatch means the members were handed
+  different requests and the step would silently diverge.
+- Rank control traffic (step plans, sampled token IDs, lifecycle commands)
+  carries **no prompt text and no tokenized prompt**.
+
+**Group trust is the minimum of its members' trust levels.** Plaintext reaches
+every rank, so pairing a `hardware` provider with a `self_signed` one gives the
+prompt `self_signed` handling. The group is routed as its weakest member.
+
+### Collective traffic
+
+Traffic between ranks during a forward pass carries activations, router logits
+and expert outputs. This is sensitive intermediate state: activations are
+invertible enough to leak prompt content, and the route plan leaks token-level
+structure.
+
+**A transport without authenticated encryption is lab-only.** Groups formed over
+such a transport must not serve multi-operator traffic. `GroupCompatibility`
+enforces this by default; waiving it is an explicit single-operator setting.
+
+Group formation is authorized by a coordinator-signed manifest binding group
+identity, member sealing keys, code identity and the exact model build, with a
+10-minute lifetime, ±30s clock-skew tolerance and a single-use nonce retained
+60s past expiry.
+
+See [distributed-serving-runbook.md](../../operations/distributed-serving-runbook.md).

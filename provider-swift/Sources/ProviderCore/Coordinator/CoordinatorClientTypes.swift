@@ -45,6 +45,14 @@ public enum CoordinatorEvent: Sendable {
     case desiredModels(entries: [CoordinatorMessage.DesiredModelEntry])
     /// Coordinator informs the provider of its current trust level and status.
     case trustStatus(trustLevel: String, status: String, reason: String)
+
+    // Distributed serving group lifecycle. ProviderLoop owns the response:
+    // validating the manifest, voting at PREPARE, running the two-phase load,
+    // and draining or tearing the group down. The client only routes the frame.
+    case groupPrepare(manifest: GroupManifest)
+    case groupCommit(groupID: String, generation: UInt64)
+    case groupAbort(groupID: String, generation: UInt64, reason: String)
+    case groupDrain(groupID: String, generation: UInt64, reason: String)
 }
 
 
@@ -175,6 +183,9 @@ public enum OutboundMessage: Sendable {
     )
     case prefixCacheLookupV2(ProviderMessage.PrefixCacheLookupV2)
     case prefixCacheReadyV2(ProviderMessage.PrefixCacheReadyV2)
+    /// Distributed serving group replies.
+    case groupPrepareVote(GroupPrepareVoteMessage)
+    case groupReady(GroupReadyMessage)
 
     /// Convenience for bounded failures without terminal metadata. There is
     /// intentionally no overload accepting an arbitrary error string.

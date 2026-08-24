@@ -182,6 +182,32 @@ public actor ProviderLoop {
     /// by `makeEngineV2BridgeForSlot`. nil in production.
     internal var engineV2SlotHooks: EngineV2SlotHooks?
 
+    /// Live distributed-group state. Nil until distributed serving is enabled
+    /// and the coordinator proposes a formation, which is the default and the
+    /// state of every provider that never joins a group. Created lazily on the
+    /// first group_prepare so an ungrouped provider carries no extra state.
+    internal var distributedGroupSession: DistributedGroupSession?
+
+    /// Builds the rank-local distributed engine for a committed group.
+    ///
+    /// Nil in every deployment that does not serve distributed groups, which
+    /// is the default. Injected rather than constructed inline because it
+    /// needs a tokenizer and a KV budget the loop does not otherwise hold, and
+    /// because it is the one step a test cannot run without a real checkpoint.
+    internal var distributedEngineBuilder:
+        ((ParallelPlan) throws -> EngineV2Factory.DistributedEngineBuild)?
+
+    /// Attaches this rank's weight slices to the distributed model.
+    ///
+    /// Nil disables distributed loading. Separate from the engine builder so
+    /// the byte-range loader can be swapped or stubbed independently of engine
+    /// construction.
+    internal var distributedWeightAttacher:
+        ((GPTOSSDistributedLanguageModel, GroupManifest, ParallelPlan) throws -> Void)?
+
+    /// Builds the rank control channel for a committed group.
+    internal var distributedDriverFactory: ((ParallelPlan) -> DistributedRankDriver)?
+
     /// Operator-configured hard cap on concurrent model slots
     /// (`backend.maxModelSlots`). This is the memory-safety ceiling: the
     /// effective cap never exceeds it. A provider configured with `1` has opted

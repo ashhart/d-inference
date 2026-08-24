@@ -30,6 +30,9 @@ import NIOCore
 /// Captured wire messages received from the provider. Cumulative for the
 /// lifetime of the mock; tests inspect a snapshot after each interaction.
 public struct CapturedMessages: Sendable {
+    /// Distributed group replies the provider sent.
+    public var groupPrepareVotes: [GroupPrepareVoteMessage] = []
+    public var groupReady: [GroupReadyMessage] = []
     public var registers: [ProviderMessage.Register] = []
     public var heartbeats: [ProviderMessage.Heartbeat] = []
     public var attestationResponses: [ProviderMessage.AttestationResponse] = []
@@ -596,6 +599,8 @@ public final class MockCoordinator: @unchecked Sendable {
 
         lock.withLock {
             switch parsed {
+            case .groupPrepareVote(let v):   captured.groupPrepareVotes.append(v)
+            case .groupReady(let r):         captured.groupReady.append(r)
             case .register(let r):           captured.registers.append(r)
             case .heartbeat(let h):          captured.heartbeats.append(h)
             case .attestationResponse(let a): captured.attestationResponses.append(a)

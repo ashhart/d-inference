@@ -170,6 +170,10 @@ public enum ProviderMessage: Sendable, Equatable {
     case prefixCacheReady(PrefixCacheReady)
     case prefixCacheLookupV2(PrefixCacheLookupV2)
     case prefixCacheReadyV2(PrefixCacheReadyV2)
+    /// Distributed serving group replies. Mirrors
+    /// coordinator/protocol/distributed_group_messages.go.
+    case groupPrepareVote(GroupPrepareVoteMessage)
+    case groupReady(GroupReadyMessage)
 
     public struct Register: Sendable, Equatable {
         public var hardware: HardwareInfo
@@ -725,9 +729,18 @@ extension ProviderMessage: Codable {
         case prefixCacheReady = "prefix_cache_ready"
         case prefixCacheLookupV2 = "prefix_cache_lookup_v2"
         case prefixCacheReadyV2 = "prefix_cache_ready_v2"
+        case groupPrepareVote = "group_prepare_vote"
+        case groupReady = "group_ready"
     }
 
     enum CodingKeys: String, CodingKey {
+        // Distributed group reply fields.
+        case groupId = "group_id"
+        case generation
+        case accepted
+        case groupProviderId = "provider_id"
+        case groupReason = "reason"
+        case estimatedResidentBytes = "estimated_resident_bytes"
         case type
         // Register
         case hardware, models, backend, version
@@ -1014,6 +1027,22 @@ extension ProviderMessage: Codable {
             try container.encode(
                 receipt.expectedPrefillTokensSaved, forKey: .expectedPrefillTokensSaved)
             try container.encodeIfPresent(receipt.stageMs, forKey: .stageMs)
+
+        case .groupPrepareVote(let vote):
+            try container.encode(TypeValue.groupPrepareVote, forKey: .type)
+            try container.encode(vote.groupID, forKey: .groupId)
+            try container.encode(vote.generation, forKey: .generation)
+            try container.encode(vote.providerID, forKey: .groupProviderId)
+            try container.encode(vote.accepted, forKey: .accepted)
+            try container.encodeIfPresent(vote.reason, forKey: .groupReason)
+            try container.encodeIfPresent(
+                vote.estimatedResidentBytes, forKey: .estimatedResidentBytes)
+
+        case .groupReady(let ready):
+            try container.encode(TypeValue.groupReady, forKey: .type)
+            try container.encode(ready.groupID, forKey: .groupId)
+            try container.encode(ready.generation, forKey: .generation)
+            try container.encode(ready.providerID, forKey: .groupProviderId)
         }
     }
 
@@ -1249,6 +1278,24 @@ extension ProviderMessage: Codable {
                     UInt64.self, forKey: .expectedPrefillTokensSaved),
                 stageMs: try container.decodeIfPresent(Double.self, forKey: .stageMs)
             ))
+
+        case .groupPrepareVote:
+            self = .groupPrepareVote(GroupPrepareVoteMessage(
+                groupID: try container.decode(String.self, forKey: .groupId),
+                generation: try container.decode(UInt64.self, forKey: .generation),
+                providerID: try container.decode(String.self, forKey: .groupProviderId),
+                accepted: try container.decode(Bool.self, forKey: .accepted),
+                reason: try container.decodeIfPresent(String.self, forKey: .groupReason),
+                estimatedResidentBytes: try container.decodeIfPresent(
+                    UInt64.self, forKey: .estimatedResidentBytes)
+            ))
+
+        case .groupReady:
+            self = .groupReady(GroupReadyMessage(
+                groupID: try container.decode(String.self, forKey: .groupId),
+                generation: try container.decode(UInt64.self, forKey: .generation),
+                providerID: try container.decode(String.self, forKey: .groupProviderId)
+            ))
         }
     }
 }
@@ -1264,6 +1311,13 @@ public enum CoordinatorMessage: Sendable, Equatable {
     case prefetchModel(PrefetchModel)
     case desiredModels(DesiredModels)
     case trustStatus(TrustStatus)
+    /// Distributed serving group lifecycle. See
+    /// Protocol/DistributedGroupMessages.swift for the payload types and
+    /// coordinator/protocol/distributed_group_messages.go for the Go mirror.
+    case groupPrepare(GroupPrepareMessage)
+    case groupCommit(GroupCommitMessage)
+    case groupAbort(GroupAbortMessage)
+    case groupDrain(GroupDrainMessage)
 
     public struct InferenceRequest: Sendable, Equatable {
         public var requestId: String
@@ -1393,10 +1447,17 @@ extension CoordinatorMessage: Codable {
         case prefetchModel = "prefetch_model"
         case desiredModels = "desired_models"
         case trustStatus = "trust_status"
+        case groupPrepare = "group_prepare"
+        case groupCommit = "group_commit"
+        case groupAbort = "group_abort"
+        case groupDrain = "group_drain"
     }
 
     enum CodingKeys: String, CodingKey {
         case type
+        case manifest
+        case groupId = "group_id"
+        case generation
         case requestId = "request_id"
         case body
         case encryptedBody = "encrypted_body"
@@ -1468,6 +1529,27 @@ extension CoordinatorMessage: Codable {
             if !t.reason.isEmpty {
                 try container.encode(t.reason, forKey: .reason)
             }
+
+        case .groupPrepare(let g):
+            try container.encode(TypeValue.groupPrepare, forKey: .type)
+            try container.encode(g.manifest, forKey: .manifest)
+
+        case .groupCommit(let g):
+            try container.encode(TypeValue.groupCommit, forKey: .type)
+            try container.encode(g.groupID, forKey: .groupId)
+            try container.encode(g.generation, forKey: .generation)
+
+        case .groupAbort(let g):
+            try container.encode(TypeValue.groupAbort, forKey: .type)
+            try container.encode(g.groupID, forKey: .groupId)
+            try container.encode(g.generation, forKey: .generation)
+            try container.encode(g.reason, forKey: .reason)
+
+        case .groupDrain(let g):
+            try container.encode(TypeValue.groupDrain, forKey: .type)
+            try container.encode(g.groupID, forKey: .groupId)
+            try container.encode(g.generation, forKey: .generation)
+            try container.encode(g.reason, forKey: .reason)
         }
     }
 
@@ -1526,6 +1608,31 @@ extension CoordinatorMessage: Codable {
             self = .trustStatus(TrustStatus(
                 trustLevel: try container.decode(String.self, forKey: .trustLevel),
                 status: try container.decode(String.self, forKey: .status),
+                reason: try container.decodeIfPresent(String.self, forKey: .reason) ?? ""
+            ))
+
+        case .groupPrepare:
+            self = .groupPrepare(GroupPrepareMessage(
+                manifest: try container.decode(GroupManifest.self, forKey: .manifest)
+            ))
+
+        case .groupCommit:
+            self = .groupCommit(GroupCommitMessage(
+                groupID: try container.decode(String.self, forKey: .groupId),
+                generation: try container.decode(UInt64.self, forKey: .generation)
+            ))
+
+        case .groupAbort:
+            self = .groupAbort(GroupAbortMessage(
+                groupID: try container.decode(String.self, forKey: .groupId),
+                generation: try container.decode(UInt64.self, forKey: .generation),
+                reason: try container.decodeIfPresent(String.self, forKey: .reason) ?? ""
+            ))
+
+        case .groupDrain:
+            self = .groupDrain(GroupDrainMessage(
+                groupID: try container.decode(String.self, forKey: .groupId),
+                generation: try container.decode(UInt64.self, forKey: .generation),
                 reason: try container.decodeIfPresent(String.self, forKey: .reason) ?? ""
             ))
         }

@@ -233,6 +233,12 @@ public enum CoordinatorClientCodec {
 
         case .prefixCacheReadyV2(let message):
             return .prefixCacheReadyV2(message)
+
+        case .groupPrepareVote(let vote):
+            return .groupPrepareVote(vote)
+
+        case .groupReady(let ready):
+            return .groupReady(ready)
         }
     }
 

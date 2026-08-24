@@ -291,6 +291,25 @@ extension ProviderLoop {
 
                 case .trustStatus(let trustLevel, let status, let reason):
                     handleTrustStatus(trustLevel: trustLevel, status: status, reason: reason)
+
+                // Distributed group lifecycle. Routed into the session, which
+                // owns the live group state; the decisions themselves live in
+                // DistributedGroupFrameHandler. Every frame is answered or
+                // explicitly logged as ignored -- a silently dropped frame
+                // leaves the coordinator waiting on a vote that never comes.
+                case .groupPrepare(let manifest):
+                    await handleGroupPrepareFrame(manifest)
+
+                case .groupCommit(let groupID, let generation):
+                    await handleGroupCommitFrame(groupID: groupID, generation: generation)
+
+                case .groupAbort(let groupID, let generation, let reason):
+                    handleGroupAbortFrame(
+                        groupID: groupID, generation: generation, reason: reason)
+
+                case .groupDrain(let groupID, let generation, let reason):
+                    handleGroupDrainFrame(
+                        groupID: groupID, generation: generation, reason: reason)
                 }
             }
         } onCancel: {

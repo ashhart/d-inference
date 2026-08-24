@@ -123,6 +123,34 @@ extension CoordinatorClient {
                 status: ts.status,
                 reason: ts.reason
             ))
+
+        // Distributed group lifecycle. These are only ROUTED here; every
+        // decision (validating the manifest, voting, loading, draining) belongs
+        // to ProviderLoop, which owns the engine and the memory. Deciding here
+        // would put group policy in the websocket reader.
+        case .groupPrepare(let g):
+            logger.info(
+                "Received group_prepare: group=\(g.manifest.groupID) gen=\(g.manifest.generation) model=\(g.manifest.modelID)"
+            )
+            eventContinuation?.yield(.groupPrepare(manifest: g.manifest))
+
+        case .groupCommit(let g):
+            logger.info("Received group_commit: group=\(g.groupID) gen=\(g.generation)")
+            eventContinuation?.yield(.groupCommit(groupID: g.groupID, generation: g.generation))
+
+        case .groupAbort(let g):
+            logger.warning(
+                "Received group_abort: group=\(g.groupID) gen=\(g.generation) reason=\(g.reason)")
+            eventContinuation?.yield(
+                .groupAbort(groupID: g.groupID, generation: g.generation, reason: g.reason))
+
+        case .groupDrain(let g):
+            // A drain is normal operation -- most often the schedule window
+            // closing -- so this is info, not a warning.
+            logger.info(
+                "Received group_drain: group=\(g.groupID) gen=\(g.generation) reason=\(g.reason)")
+            eventContinuation?.yield(
+                .groupDrain(groupID: g.groupID, generation: g.generation, reason: g.reason))
         }
     }
 

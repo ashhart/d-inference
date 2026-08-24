@@ -101,3 +101,23 @@ Sender encryption is disabled when the coordinator has no configured X25519 key.
 - Prompt content is never written to logs.
 - Billing records contain token counts, model IDs, and costs, not prompt text.
 - Request logs contain metadata such as model, token counts, latency, request ID, and provider ID.
+
+## Models served by more than one provider
+
+Some large models are served by a **pair** of provider machines working
+together, because the model is too big for any single one. This changes one
+thing worth stating plainly.
+
+**Your request is decrypted on both machines, not one.** The coordinator
+encrypts a separate copy for each machine, sealed to that machine's own
+hardware-attested key. Neither machine can read the other's copy, and your
+prompt never travels between them in readable form.
+
+**The pair is only as trustworthy as its weaker member.** If one machine is
+hardware-attested and the other is only self-signed, your request is treated as
+having self-signed protection. Groups are routed at the trust level of their
+weakest member, never the strongest.
+
+Everything else is unchanged: the coordinator still never sees your prompt in
+the clear, both machines still run the same hardened, debugger-denied process,
+and no prompt content is written to logs on either.
